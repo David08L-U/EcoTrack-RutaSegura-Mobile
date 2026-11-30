@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/delivery_report.dart';
+import 'register_page.dart';
 import '../widgets/adaptive_filters.dart';
 import '../widgets/catalog_card.dart';
 
@@ -69,6 +70,17 @@ class _HomePageState extends State<HomePage> {
         child: CustomScrollView(
           slivers: [
             SliverAppBar(
+              actions: [
+                IconButton(
+                  tooltip: 'Registrar entrega',
+                  icon: const Icon(Icons.add_circle_outline),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const RegisterPage(),
+                    ),
+                  ),
+                ),
+              ],
               pinned: true,
               expandedHeight: 180,
               backgroundColor: colors.primaryContainer,
