@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 
-import '../../domain/delivery_report.dart';
+import '../controllers/delivery_controller.dart';
+import '../controllers/register_form_controller.dart';
 
 class RegisterPage extends StatefulWidget {
-  const RegisterPage({super.key});
+  const RegisterPage({super.key, this.deliveryController});
+
+  final DeliveryController? deliveryController;
 
   @override
   State<RegisterPage> createState() => _RegisterPageState();
@@ -11,23 +14,63 @@ class RegisterPage extends StatefulWidget {
 
 class _RegisterPageState extends State<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
-  static final _destinationPattern = RegExp(
-    r'^[\p{L}\p{N} .,#/°º\-]{3,100}$',
-    unicode: true,
-  );
-  static final _weightPattern = RegExp(r'^\d+(?:[.,]\d{1,2})?$');
-  bool _acceptedTerms = false;
+  final _trackingCodeController = TextEditingController();
+  final _destinationController = TextEditingController();
+  final _weightController = TextEditingController();
 
-  void _submit() {
-    if (!_acceptedTerms || !_formKey.currentState!.validate()) return;
+  late final DeliveryController _deliveryController;
+  late final bool _ownsDeliveryController;
+  late final RegisterFormController _formController;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsDeliveryController = widget.deliveryController == null;
+    _deliveryController = widget.deliveryController ?? DeliveryController();
+    _formController = RegisterFormController(
+      deliveryController: _deliveryController,
+    );
+  }
+
+  @override
+  void dispose() {
+    _trackingCodeController.dispose();
+    _destinationController.dispose();
+    _weightController.dispose();
+    _formController.dispose();
+    if (_ownsDeliveryController) {
+      _deliveryController.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> _handleSubmit() async {
+    if (!_formController.canSubmit || !_formKey.currentState!.validate()) {
+      return;
+    }
     FocusScope.of(context).unfocus();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+
+    final saved = await _formController.submit(
+      trackingCode: _trackingCodeController.text,
+      destination: _destinationController.text,
+      weightText: _weightController.text,
+    );
+
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(
+      SnackBar(
         content: Text(
-          'Formulario válido. Demostración: la entrega no se ha guardado.',
+          _formController.feedbackMessage ??
+              (saved
+                  ? 'Entrega registrada correctamente.'
+                  : 'No se pudo guardar la entrega.'),
         ),
       ),
     );
+    if (saved && widget.deliveryController != null && Navigator.of(context).canPop()) {
+      Navigator.of(context).pop(true);
+    }
   }
 
   @override
@@ -52,10 +95,11 @@ class _RegisterPageState extends State<RegisterPage> {
                     ),
                     const SizedBox(height: 8),
                     const Text(
-                      'Completa los datos de la entrega. Este formulario es una demostración y no guarda información.',
+                      'Completa los datos de la entrega. Se almacenará en SQLite local (Offline-First) para su sincronización.',
                     ),
                     const SizedBox(height: 24),
                     TextFormField(
+                      controller: _trackingCodeController,
                       decoration: const InputDecoration(
                         labelText: 'Código de seguimiento',
                         hintText: 'ECO-1024',
@@ -64,15 +108,11 @@ class _RegisterPageState extends State<RegisterPage> {
                       textCapitalization: TextCapitalization.characters,
                       textInputAction: TextInputAction.next,
                       maxLength: 8,
-                      validator: (value) =>
-                          DeliveryReport.trackingCodePattern.hasMatch(
-                            (value ?? '').trim(),
-                          )
-                          ? null
-                          : 'Usa tres letras mayúsculas y cuatro dígitos: ECO-1024.',
+                      validator: _formController.validateTrackingCode,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
+                      controller: _destinationController,
                       decoration: const InputDecoration(
                         labelText: 'Destino',
                         hintText: 'Mercado central',
@@ -81,13 +121,11 @@ class _RegisterPageState extends State<RegisterPage> {
                       textCapitalization: TextCapitalization.sentences,
                       textInputAction: TextInputAction.next,
                       maxLength: 100,
-                      validator: (value) =>
-                          _destinationPattern.hasMatch((value ?? '').trim())
-                          ? null
-                          : 'Escribe un destino de 3 a 100 caracteres válidos.',
+                      validator: _formController.validateDestination,
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
+                      controller: _weightController,
                       decoration: const InputDecoration(
                         labelText: 'Peso de la carga (kg)',
                         hintText: '45.5',
@@ -99,53 +137,71 @@ class _RegisterPageState extends State<RegisterPage> {
                         decimal: true,
                       ),
                       textInputAction: TextInputAction.done,
-                      validator: (value) {
-                        final text = (value ?? '').trim();
-                        final weight = double.tryParse(
-                          text.replaceAll(',', '.'),
-                        );
-                        if (!_weightPattern.hasMatch(text) ||
-                            weight == null ||
-                            weight <= 0 ||
-                            weight > 5000) {
-                          return 'Ingresa un peso mayor a 0 y hasta 5000 kg.';
-                        }
-                        return null;
-                      },
+                      validator: _formController.validateWeight,
                     ),
                     const SizedBox(height: 24),
-                    DropdownButtonFormField<String>(
-                      decoration: const InputDecoration(
-                        labelText: 'Zona ecológica',
-                        border: OutlineInputBorder(),
-                      ),
-                      items: [
-                        for (final zone in ['Centro', 'Norte', 'Sur'])
-                          DropdownMenuItem(value: zone, child: Text(zone)),
-                      ],
-                      onChanged: (_) {},
-                      validator: (value) =>
-                          value == null ? 'Selecciona una zona.' : null,
-                    ),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'Términos de la demostración: los datos solo se validan en pantalla y no se envían ni se almacenan.',
-                    ),
-                    CheckboxListTile(
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: const Text(
-                        'Acepto los términos de la demostración',
-                      ),
-                      value: _acceptedTerms,
-                      onChanged: (value) =>
-                          setState(() => _acceptedTerms = value ?? false),
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: _acceptedTerms ? _submit : null,
-                      icon: const Icon(Icons.check),
-                      label: const Text('Validar registro'),
+                    ListenableBuilder(
+                      listenable: _formController,
+                      builder: (context, _) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            DropdownButtonFormField<String>(
+                              initialValue: _formController.selectedZone,
+                              decoration: const InputDecoration(
+                                labelText: 'Zona ecológica',
+                                border: OutlineInputBorder(),
+                              ),
+                              items: [
+                                for (final zone
+                                    in RegisterFormController.availableZones)
+                                  DropdownMenuItem(
+                                    value: zone,
+                                    child: Text(zone),
+                                  ),
+                              ],
+                              onChanged: _formController.setSelectedZone,
+                              validator: _formController.validateZone,
+                            ),
+                            const SizedBox(height: 16),
+                            const Text(
+                              'Los datos ingresados se guardan localmente en SQLite y se sincronizan en segundo plano cuando haya red.',
+                            ),
+                            CheckboxListTile(
+                              contentPadding: EdgeInsets.zero,
+                              controlAffinity: ListTileControlAffinity.leading,
+                              title: const Text(
+                                'Acepto los términos de registro y envío de entregas',
+                              ),
+                              value: _formController.acceptedTerms,
+                              onChanged: (value) =>
+                                  _formController.setAcceptedTerms(
+                                    value ?? false,
+                                  ),
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              onPressed: _formController.canSubmit
+                                  ? _handleSubmit
+                                  : null,
+                              icon: _formController.isSubmitting
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.check),
+                              label: Text(
+                                _formController.isSubmitting
+                                    ? 'Guardando...'
+                                    : 'Validar registro',
+                              ),
+                            ),
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),
