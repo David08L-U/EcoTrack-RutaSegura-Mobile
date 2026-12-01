@@ -1,8 +1,15 @@
 import 'package:flutter/material.dart';
 
+import 'data/services/background_sync_service.dart';
+import 'data/services/local_notification_service.dart';
 import 'presentation/views/home_page.dart';
 
-void main() => runApp(const MyApp());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await LocalNotificationService.instance.initialize();
+  await BackgroundSyncService.initializeAndSchedule();
+  runApp(const MyApp());
+}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});

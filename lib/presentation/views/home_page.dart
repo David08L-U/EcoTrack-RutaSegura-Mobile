@@ -1,69 +1,119 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
 
-import '../../domain/delivery_report.dart';
-import 'register_page.dart';
+import 'package:flutter/material.dart';
+import 'package:sensors_plus/sensors_plus.dart';
+
+import '../../data/services/background_sync_service.dart';
+import '../controllers/delivery_controller.dart';
+import '../controllers/impact_alert_controller.dart';
 import '../widgets/adaptive_filters.dart';
 import '../widgets/catalog_card.dart';
+import '../widgets/impact_monitor_card.dart';
+import 'register_page.dart';
 
 class HomePage extends StatefulWidget {
-  const HomePage({super.key});
+  const HomePage({
+    super.key,
+    this.deliveryController,
+    this.impactAlertController,
+    this.accelerometerStream,
+  });
+
+  final DeliveryController? deliveryController;
+  final ImpactAlertController? impactAlertController;
+  final Stream<AccelerometerEvent>? accelerometerStream;
 
   @override
   State<HomePage> createState() => _HomePageState();
 }
 
 class _HomePageState extends State<HomePage> {
-  static const _zones = ['Todas', 'Centro', 'Norte', 'Sur'];
-  String _selectedZone = 'Todas';
+  late final DeliveryController _deliveryController;
+  late final bool _ownsDeliveryController;
 
-  // Datos de muestra para maquetación; no representan entregas reales.
-  final _reports = [
-    DeliveryReport(
-      trackingCode: 'ECO-1024',
-      destination: 'Mercado central',
-      cargoWeightKg: 45,
-      ecoZone: 'Centro',
-    ),
-    DeliveryReport(
-      trackingCode: 'RUT-0042',
-      destination: 'Centro de acopio norte',
-      cargoWeightKg: 120,
-      ecoZone: 'Norte',
-    ),
-    DeliveryReport(
-      trackingCode: 'ECO-1025',
-      destination: 'Huerto comunitario',
-      cargoWeightKg: 28,
-      ecoZone: 'Sur',
-    ),
-    DeliveryReport(
-      trackingCode: 'RUT-0043',
-      destination: 'Cooperativa del centro',
-      cargoWeightKg: 80,
-      ecoZone: 'Centro',
-    ),
-    DeliveryReport(
-      trackingCode: 'ECO-1026',
-      destination: 'Punto verde norte',
-      cargoWeightKg: 60,
-      ecoZone: 'Norte',
-    ),
-    DeliveryReport(
-      trackingCode: 'RUT-0044',
-      destination: 'Mercado del sur',
-      cargoWeightKg: 35,
-      ecoZone: 'Sur',
-    ),
-  ];
+  late final ImpactAlertController _impactController;
+  late final bool _ownsImpactController;
+
+  StreamSubscription<AccelerometerEvent>? _accelerometerSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsDeliveryController = widget.deliveryController == null;
+    _deliveryController =
+        widget.deliveryController ??
+        DeliveryController(
+          onScheduleBackgroundSync: BackgroundSyncService.scheduleImmediateSync,
+        );
+
+    _ownsImpactController = widget.impactAlertController == null;
+    _impactController = widget.impactAlertController ?? ImpactAlertController();
+
+    unawaited(_deliveryController.loadReports());
+    unawaited(_impactController.loadAlerts());
+    _startAccelerometerListener();
+  }
+
+  void _startAccelerometerListener() {
+    runZonedGuarded(
+      () {
+        final stream =
+            widget.accelerometerStream ?? accelerometerEventStream();
+        _impactController.setMonitoringActive(true);
+        _accelerometerSubscription = stream.listen(
+          _impactController.handleAccelerometerEvent,
+          onError: (Object _) {
+            _impactController.reportSensorUnavailable(
+              'Acelerómetro no disponible en este dispositivo. Usa la simulación.',
+            );
+          },
+          cancelOnError: false,
+        );
+      },
+      (Object _, StackTrace _) {
+        _impactController.reportSensorUnavailable(
+          'Acelerómetro no disponible en este dispositivo. Usa la simulación.',
+        );
+      },
+    );
+  }
+
+  Future<void> _openRegisterPage() async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => RegisterPage(deliveryController: _deliveryController),
+      ),
+    );
+  }
+
+  Future<void> _handleRemoteSync() async {
+    await _deliveryController.syncWithRemote();
+    if (!mounted) return;
+    final message =
+        _deliveryController.errorMessage ?? _deliveryController.statusMessage;
+    if (message != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+      _deliveryController.clearMessages();
+    }
+  }
+
+  @override
+  void dispose() {
+    _accelerometerSubscription?.cancel();
+    _accelerometerSubscription = null;
+    if (_ownsImpactController) {
+      _impactController.dispose();
+    }
+    if (_ownsDeliveryController) {
+      _deliveryController.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final visibleReports = _reports
-        .where(
-          (report) =>
-              _selectedZone == 'Todas' || report.ecoZone == _selectedZone,
-        )
-        .toList();
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
       body: SafeArea(
@@ -71,14 +121,28 @@ class _HomePageState extends State<HomePage> {
           slivers: [
             SliverAppBar(
               actions: [
+                ListenableBuilder(
+                  listenable: _deliveryController,
+                  builder: (context, _) {
+                    return IconButton(
+                      tooltip: 'Sincronizar entregas',
+                      icon: _deliveryController.isSyncing
+                          ? const SizedBox(
+                              width: 20,
+                              height: 20,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.sync),
+                      onPressed: _deliveryController.isSyncing
+                          ? null
+                          : _handleRemoteSync,
+                    );
+                  },
+                ),
                 IconButton(
                   tooltip: 'Registrar entrega',
                   icon: const Icon(Icons.add_circle_outline),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const RegisterPage(),
-                    ),
-                  ),
+                  onPressed: _openRegisterPage,
                 ),
               ],
               pinned: true,
@@ -105,6 +169,21 @@ class _HomePageState extends State<HomePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    ListenableBuilder(
+                      listenable: _impactController,
+                      builder: (context, _) {
+                        final alert = _impactController.latestCriticalAlert;
+                        if (!_impactController.isImpactActive ||
+                            alert == null) {
+                          return const SizedBox.shrink();
+                        }
+                        return ImpactAlertBanner(
+                          alert: alert,
+                          isPlayingAudio: _impactController.isPlayingAudio,
+                          onDismiss: _impactController.dismissImpactAlert,
+                        );
+                      },
+                    ),
                     Text(
                       'Entregas con propósito',
                       style: Theme.of(context).textTheme.headlineSmall,
@@ -113,7 +192,7 @@ class _HomePageState extends State<HomePage> {
                     const Text('Ruta Segura · Distribución ecológica'),
                     const SizedBox(height: 8),
                     const Text(
-                      'Vista de demostración con entregas de ejemplo.',
+                      'Persistencia SQLite Offline-First · Alerta de impacto activa.',
                     ),
                     const SizedBox(height: 24),
                     Text(
@@ -121,16 +200,25 @@ class _HomePageState extends State<HomePage> {
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                     const SizedBox(height: 12),
-                    AdaptiveFilters(
-                      options: _zones,
-                      selected: _selectedZone,
-                      onSelected: (zone) =>
-                          setState(() => _selectedZone = zone),
+                    ListenableBuilder(
+                      listenable: _deliveryController,
+                      builder: (context, _) {
+                        return AdaptiveFilters(
+                          options: _deliveryController.zones,
+                          selected: _deliveryController.selectedZone,
+                          onSelected: _deliveryController.selectZone,
+                        );
+                      },
                     ),
                     const SizedBox(height: 24),
-                    Text(
-                      'Catálogo · ${visibleReports.length} entregas',
-                      style: Theme.of(context).textTheme.titleLarge,
+                    ListenableBuilder(
+                      listenable: _deliveryController,
+                      builder: (context, _) {
+                        return Text(
+                          'Catálogo · ${_deliveryController.visibleCount} entregas',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        );
+                      },
                     ),
                     const SizedBox(height: 16),
                   ],
@@ -151,23 +239,52 @@ class _HomePageState extends State<HomePage> {
                   final height =
                       100 + 130 * MediaQuery.textScalerOf(context).scale(1);
                   return SliverToBoxAdapter(
-                    child: GridView.builder(
-                      primary: false,
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      padding: EdgeInsets.zero,
-                      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
-                        maxCrossAxisExtent: 300,
-                        mainAxisSpacing: 16,
-                        crossAxisSpacing: 16,
-                        childAspectRatio: width / height,
-                      ),
-                      itemCount: visibleReports.length,
-                      itemBuilder: (context, index) =>
-                          CatalogCard(report: visibleReports[index]),
+                    child: ListenableBuilder(
+                      listenable: _deliveryController,
+                      builder: (context, _) {
+                        final visibleReports =
+                            _deliveryController.visibleReports;
+                        return GridView.builder(
+                          primary: false,
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          padding: EdgeInsets.zero,
+                          gridDelegate:
+                              SliverGridDelegateWithMaxCrossAxisExtent(
+                                maxCrossAxisExtent: 300,
+                                mainAxisSpacing: 16,
+                                crossAxisSpacing: 16,
+                                childAspectRatio: width / height,
+                              ),
+                          itemCount: visibleReports.length,
+                          itemBuilder: (context, index) =>
+                              CatalogCard(report: visibleReports[index]),
+                        );
+                      },
                     ),
                   );
                 },
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+              sliver: SliverToBoxAdapter(
+                child: ListenableBuilder(
+                  listenable: _impactController,
+                  builder: (context, _) {
+                    return ImpactMonitorCard(
+                      currentMagnitudeMs2:
+                          _impactController.currentMagnitudeMs2,
+                      currentAxis: _impactController.currentAxis,
+                      isMonitoring: _impactController.isMonitoring,
+                      criticalAlertsCount:
+                          _impactController.criticalAlertsCount,
+                      sensorStatusMessage:
+                          _impactController.sensorStatusMessage,
+                      onSimulateImpact: _impactController.simulateImpact,
+                    );
+                  },
+                ),
               ),
             ),
           ],
