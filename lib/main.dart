@@ -40,6 +40,7 @@ class MyApp extends StatelessWidget {
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF176B46)),
         scaffoldBackgroundColor: const Color(0xFFF4F7F2),
+        splashFactory: InkRipple.splashFactory,
       ),
       home: const HomePage(),
     );
