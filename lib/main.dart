@@ -1,3 +1,5 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/material.dart';
 
 import 'data/services/background_sync_service.dart';
@@ -6,9 +8,24 @@ import 'presentation/views/home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _configurarTelemetria();
   await LocalNotificationService.instance.initialize();
   await BackgroundSyncService.initializeAndSchedule();
   runApp(const MyApp());
+}
+
+void _configurarTelemetria() {
+  FlutterError.onError = (details) {
+    FlutterError.presentError(details);
+    debugPrint(
+      'Flutter error: ${details.exceptionAsString()}\n${details.stack}',
+    );
+  };
+
+  PlatformDispatcher.instance.onError = (error, stack) {
+    debugPrint('Uncaught platform error: $error\n$stack');
+    return true;
+  };
 }
 
 class MyApp extends StatelessWidget {
