@@ -13,12 +13,12 @@ class DeliveryReport {
   final DateTime _createdAt;
 
   DeliveryReport({
-    int? id,
+    this._id,
     required String trackingCode,
     required String destination,
     required double cargoWeightKg,
     required String ecoZone,
-    bool isSynced = false,
+    this._isSynced = false,
     DateTime? createdAt,
   })  : assert(
           trackingCodePattern.hasMatch(trackingCode.trim()),
@@ -36,12 +36,10 @@ class DeliveryReport {
           ecoZone.trim().isNotEmpty,
           'La zona ecológica no puede estar vacía.',
         ),
-        _id = id,
         _trackingCode = trackingCode.trim(),
         _destination = destination.trim(),
         _cargoWeightKg = cargoWeightKg,
         _ecoZone = ecoZone.trim(),
-        _isSynced = isSynced,
         _createdAt = createdAt ?? DateTime.now();
 
   int? get id => _id;
