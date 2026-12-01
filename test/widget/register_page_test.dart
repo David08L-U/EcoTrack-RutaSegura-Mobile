@@ -14,7 +14,10 @@ void main() {
     final controller = FakeDeliveryController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
-      MaterialApp(home: RegisterPage(deliveryController: controller)),
+      MaterialApp(
+        theme: ThemeData(splashFactory: InkRipple.splashFactory),
+        home: RegisterPage(deliveryController: controller),
+      ),
     );
     final submitButton = find.widgetWithText(FilledButton, 'Validar registro');
     final termsCheckbox = find.byType(CheckboxListTile);
@@ -39,7 +42,10 @@ void main() {
     final controller = FakeDeliveryController();
     addTearDown(controller.dispose);
     await tester.pumpWidget(
-      MaterialApp(home: RegisterPage(deliveryController: controller)),
+      MaterialApp(
+        theme: ThemeData(splashFactory: InkRipple.splashFactory),
+        home: RegisterPage(deliveryController: controller),
+      ),
     );
     await tester.enterText(find.byType(TextFormField).first, 'codigo-invalido');
     final termsCheckbox = find.byType(CheckboxListTile);
