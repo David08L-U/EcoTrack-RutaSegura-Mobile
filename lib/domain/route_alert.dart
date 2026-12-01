@@ -14,11 +14,11 @@ class RouteAlert {
   final bool _isSimulated;
 
   RouteAlert({
-    int? id,
+    this._id,
     required double magnitudeMs2,
     required String axis,
     DateTime? timestamp,
-    bool isSimulated = false,
+    this._isSimulated = false,
   })  : assert(
           magnitudeMs2 >= 0,
           'La magnitud de aceleración no puede ser negativa.',
@@ -27,11 +27,9 @@ class RouteAlert {
           validAxes.contains(axis.trim().toUpperCase()),
           'El eje debe ser X, Y, Z o SIM.',
         ),
-        _id = id,
         _magnitudeMs2 = magnitudeMs2,
         _axis = axis.trim().toUpperCase(),
-        _timestamp = timestamp ?? DateTime.now(),
-        _isSimulated = isSimulated;
+        _timestamp = timestamp ?? DateTime.now();
 
   int? get id => _id;
   double get magnitudeMs2 => _magnitudeMs2;

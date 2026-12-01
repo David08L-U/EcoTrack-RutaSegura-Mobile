@@ -15,9 +15,8 @@ class DeliveryRemoteDataSource {
 
   DeliveryRemoteDataSource({
     http.Client? client,
-    String baseUrl = defaultBaseUrl,
-  })  : _client = client ?? http.Client(),
-        _baseUrl = baseUrl;
+    this._baseUrl = defaultBaseUrl,
+  })  : _client = client ?? http.Client();
 
   /// Descarga reportes desde la API REST pública inyectando la cabecera
   /// de seguridad `'Authorization': 'Bearer <token>'`, decodifica el JSON

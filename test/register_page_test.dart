@@ -17,7 +17,12 @@ void main() {
   testWidgets('Bloquea el envío sin términos y valida los campos', (
     tester,
   ) async {
-    await tester.pumpWidget(const MaterialApp(home: RegisterPage()));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(splashFactory: InkRipple.splashFactory),
+        home: const RegisterPage(),
+      ),
+    );
     final button = find.widgetWithText(FilledButton, 'Validar registro');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
     await tester.ensureVisible(find.byType(CheckboxListTile));
